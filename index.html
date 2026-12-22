@@ -1,1 +1,247 @@
 
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>단어 유사도 측정기</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 30px 18px;
+  background: #f4f3f8;
+  color: #24243a;
+  font-family: Arial, "Malgun Gothic", sans-serif;
+}
+
+.container {
+  max-width: 520px;
+  margin: 45px auto;
+  background: white;
+  border-radius: 22px;
+  padding: 28px 22px;
+  box-shadow: 0 5px 25px #22222212;
+}
+
+h1 {
+  text-align: center;
+  font-size: 25px;
+  margin-bottom: 8px;
+}
+
+.subtitle {
+  text-align: center;
+  color: #888;
+  font-size: 13px;
+  margin-bottom: 30px;
+}
+
+label {
+  display: block;
+  font-weight: bold;
+  margin: 18px 0 9px;
+}
+
+input {
+  width: 100%;
+  padding: 17px;
+  border: 2px solid #dcdced;
+  border-radius: 12px;
+  font-size: 18px;
+  outline: none;
+}
+
+input:focus {
+  border-color: #777bbd;
+}
+
+button {
+  width: 100%;
+  margin-top: 24px;
+  padding: 17px;
+  border: none;
+  border-radius: 12px;
+  background: #172f82;
+  color: white;
+  font-size: 17px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.result {
+  display: none;
+  margin-top: 30px;
+  padding: 25px 15px;
+  background: #e9e9f6;
+  border-radius: 15px;
+  text-align: center;
+}
+
+.score {
+  font-size: 42px;
+  font-weight: bold;
+  margin: 12px 0;
+}
+
+.status {
+  text-align: center;
+  color: #777;
+  font-size: 13px;
+  margin-top: 16px;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+.note {
+  color: #999;
+  font-size: 11px;
+  line-height: 1.6;
+  margin-top: 22px;
+  text-align: center;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+  <h1>단어 유사도 측정기</h1>
+  <div class="subtitle">Korean Word Similarity Analyzer</div>
+
+  <label for="word1">첫 번째 단어</label>
+  <input id="word1" placeholder="예: 운동화">
+
+  <label for="word2">두 번째 단어</label>
+  <input id="word2" placeholder="예: 이름">
+
+  <button id="analyze">유사도 확인</button>
+
+  <div class="status" id="status">
+    단어 두 개를 입력해 주세요.
+  </div>
+
+  <div class="result" id="result">
+    <div>의미적 유사도</div>
+    <div class="score" id="score">0.00</div>
+    <div id="description"></div>
+  </div>
+
+  <div class="note">
+    다국어 AI 임베딩 모델 기반 분석<br>
+    점수는 확률이나 정확도가 아닌 의미 벡터의 유사도입니다.
+  </div>
+
+</div>
+
+<script type="module">
+import { pipeline } from
+  "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
+
+const MODEL = "Xenova/multilingual-e5-small";
+
+let extractor = null;
+
+const button = document.getElementById("analyze");
+const statusBox = document.getElementById("status");
+const resultBox = document.getElementById("result");
+
+async function loadModel() {
+  if (extractor) return extractor;
+
+  statusBox.textContent =
+    "AI 모델을 불러오는 중입니다.\n첫 실행에는 다운로드 시간이 필요합니다.";
+
+  extractor = await pipeline("feature-extraction", MODEL, {
+    dtype: "q8"
+  });
+
+  return extractor;
+}
+
+async function compareWords(a, b) {
+  const model = await loadModel();
+
+  statusBox.textContent = "단어의 의미를 분석하고 있습니다.";
+
+  // E5 모델의 입력 형식
+  const output = await model(
+    [`query: ${a}`, `query: ${b}`],
+    {
+      pooling: "mean",
+      normalize: true
+    }
+  );
+
+  const vectors = output.tolist();
+  const v1 = vectors[0];
+  const v2 = vectors[1];
+
+  let dot = 0;
+
+  for (let i = 0; i < v1.length; i++) {
+    dot += v1[i] * v2[i];
+  }
+
+  return Math.max(-1, Math.min(1, dot)) * 100;
+}
+
+button.addEventListener("click", async () => {
+  const a = document.getElementById("word1").value.trim();
+  const b = document.getElementById("word2").value.trim();
+
+  if (!a || !b) {
+    statusBox.textContent = "두 단어를 모두 입력해 주세요.";
+    return;
+  }
+
+  if (a === b) {
+    statusBox.textContent = "서로 다른 두 단어를 입력해 주세요.";
+    return;
+  }
+
+  button.disabled = true;
+  resultBox.style.display = "none";
+
+  try {
+    const similarity = await compareWords(a, b);
+
+    document.getElementById("score").textContent =
+      similarity.toFixed(2);
+
+    let description = "";
+
+    if (similarity >= 70) {
+      description = "의미적으로 매우 가까운 편입니다.";
+    } else if (similarity >= 40) {
+      description = "의미적으로 어느 정도 가까운 편입니다.";
+    } else if (similarity >= 15) {
+      description = "의미적 연관성이 비교적 낮습니다.";
+    } else {
+      description = "의미적 유사도가 낮은 편입니다.";
+    }
+
+    document.getElementById("description").textContent =
+      description;
+
+    resultBox.style.display = "block";
+    statusBox.textContent = "분석이 완료되었습니다.";
+
+  } catch (error) {
+    console.error(error);
+    statusBox.textContent =
+      "분석 중 오류가 발생했습니다.\n인터넷 연결을 확인하고 다시 시도해 주세요.";
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
